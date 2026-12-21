@@ -1,5 +1,34 @@
 // Consolidado de Utilidad 2026 — Interactive Web App
 (function () {
+  // Access Gate (SHA-256 hash verification)
+  const AUTH_SESSION_KEY = 'consolidado_utilidad_2026_auth_ok';
+  const AUTH_HASH = 'cca1ca8bc8a49318cdb029889ce955323f1cb61f6caa9b447055b8963e43912a';
+
+  async function sha256Hex(str) {
+    if (window.crypto && window.crypto.subtle) {
+      const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+      return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+    return null;
+  }
+
+  function unlockApp() {
+    sessionStorage.setItem(AUTH_SESSION_KEY, '1');
+    const gate = document.getElementById('auth-gate');
+    if (gate) gate.classList.add('hidden');
+  }
+
+  function lockApp() {
+    sessionStorage.removeItem(AUTH_SESSION_KEY);
+    const gate = document.getElementById('auth-gate');
+    const pwd = document.getElementById('auth-password');
+    const err = document.getElementById('auth-error');
+    if (pwd) pwd.value = '';
+    if (err) err.classList.add('hidden');
+    if (gate) gate.classList.remove('hidden');
+    if (pwd) pwd.focus();
+  }
+
   // Persistence keys (LocalStorage + Google Sheets Apps Script)
   const LS_STATE_KEY = 'consolidado_utilidad_2026_state_v1';
   const LS_GSHEETS_URL = 'consolidado_utilidad_2026_gsheets_url';
@@ -1627,6 +1656,25 @@
 
   // Init listeners
   document.addEventListener('DOMContentLoaded', () => {
+    // Check auth gate session
+    if (sessionStorage.getItem(AUTH_SESSION_KEY) === '1') {
+      unlockApp();
+    }
+    document.getElementById('auth-form').addEventListener('submit', async e => {
+      e.preventDefault();
+      const val = document.getElementById('auth-password').value;
+      const err = document.getElementById('auth-error');
+      const h = await sha256Hex(val);
+      if (h === AUTH_HASH) {
+        err.classList.add('hidden');
+        unlockApp();
+      } else {
+        err.classList.remove('hidden');
+        document.getElementById('auth-password').select();
+      }
+    });
+    document.getElementById('btn-logout').addEventListener('click', lockApp);
+
     populateCompareSelects();
     const adjMonthSel = document.getElementById('adj-month');
     state.months.forEach((m, idx) => adjMonthSel.add(new Option(m, idx)));
