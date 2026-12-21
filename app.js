@@ -1,5 +1,24 @@
 // Consolidado de Utilidad 2026 — Interactive Web App
 (function () {
+  // Persistence keys (LocalStorage + Google Sheets Apps Script)
+  const LS_STATE_KEY = 'consolidado_utilidad_2026_state_v1';
+  const LS_GSHEETS_URL = 'consolidado_utilidad_2026_gsheets_url';
+  const LS_GSHEETS_PIN = 'consolidado_utilidad_2026_gsheets_pin';
+
+  let gsheetsUrl = localStorage.getItem(LS_GSHEETS_URL) || '';
+  let gsheetsPin = localStorage.getItem(LS_GSHEETS_PIN) || '';
+
+  // Allow sharing a pre-connected link via ?api=https://script.google.com/.../exec
+  const urlParams = new URLSearchParams(window.location.search);
+  if (urlParams.get('api')) {
+    gsheetsUrl = urlParams.get('api').trim();
+    localStorage.setItem(LS_GSHEETS_URL, gsheetsUrl);
+  }
+  if (urlParams.get('pin')) {
+    gsheetsPin = urlParams.get('pin').trim();
+    localStorage.setItem(LS_GSHEETS_PIN, gsheetsPin);
+  }
+
   let state = JSON.parse(JSON.stringify(window.INITIAL_DATA));
   let activeTab = 'dashboard';
   let selectedPeriod = 'ytd'; // 'ytd' or month index 0..11
@@ -14,6 +33,156 @@
   let erpPreview = JSON.parse(JSON.stringify(window.INITIAL_DATA.erpSampleJDR || null));
   let pucRules = { ex5160: true, ex5165: true, ex54: true, prorrate511570: true };
   let adjustments = JSON.parse(JSON.stringify(window.INITIAL_DATA.initialAdjustments || []));
+
+  // Restore saved state from localStorage immediately on boot
+  (function restoreLocalState() {
+    try {
+      const savedRaw = localStorage.getItem(LS_STATE_KEY);
+      if (!savedRaw) return;
+      const saved = JSON.parse(savedRaw);
+      if (saved && saved.state) state = saved.state;
+      if (saved && Array.isArray(saved.adjustments)) adjustments = saved.adjustments;
+      if (saved && saved.pucRules) pucRules = { ...pucRules, ...saved.pucRules };
+    } catch (e) {
+      console.warn('No se pudo restaurar localStorage:', e);
+    }
+  })();
+
+  function updateSyncBadge(mode, labelText) {
+    const dot = document.getElementById('gsheets-dot');
+    const lbl = document.getElementById('gsheets-btn-label');
+    if (!dot || !lbl) return;
+    dot.classList.remove('bg-amber-400', 'bg-emerald-500', 'bg-sky-500', 'bg-rose-600');
+    if (mode === 'synced') {
+      dot.classList.add('bg-emerald-500');
+      lbl.textContent = labelText || 'Sheets Sincronizado';
+    } else if (mode === 'saving') {
+      dot.classList.add('bg-sky-500');
+      lbl.textContent = labelText || 'Guardando...';
+    } else if (mode === 'error') {
+      dot.classList.add('bg-rose-600');
+      lbl.textContent = labelText || 'Error Sheets';
+    } else {
+      dot.classList.add('bg-amber-400');
+      lbl.textContent = labelText || 'Google Sheets';
+    }
+  }
+
+  function buildSheetsTablesForCloud() {
+    const activeIndices = getActiveMonthIndices();
+    const header = ['CONCEPTO', ...activeIndices.map(m => state.months[m]), 'TOTAL YTD'];
+    const summaryRows = [header];
+    const pushSum = (name, arr) => {
+      const vals = activeIndices.map(m => Math.round(arr[m] || 0));
+      summaryRows.push([name, ...vals, vals.reduce((a, b) => a + b, 0)]);
+    };
+    state.ingresos.forEach(item => {
+      pushSum(item.name, getIngresoValues(item));
+      if (item.children) item.children.forEach(ch => pushSum('  ' + ch.name, ch.values));
+    });
+    pushSum('TOTAL INGRESOS', getTotalIngresosByMonth());
+    state.gastosCategories.forEach(cat => pushSum(cat.name, getGastoCategoryByMonth(cat.id)));
+    pushSum('TOTAL COSTOS Y GASTOS', getTotalGastosByMonth());
+    pushSum('UTILIDAD NETA ($)', getUtilidadByMonth());
+
+    const companyRows = [['EMPRESA', ...activeIndices.map(m => state.months[m]), 'TOTAL YTD']];
+    state.companies.forEach(comp => {
+      const vals = activeIndices.map(m =>
+        ['admin', 'ventas', 'no_op', 'costos'].reduce((acc, cat) => acc + Math.round(getCompanyGastoWithAdj(comp.id, cat)[m] || 0), 0)
+      );
+      companyRows.push([comp.name, ...vals, vals.reduce((a, b) => a + b, 0)]);
+    });
+    return { summaryRows, companyRows };
+  }
+
+  let cloudSaveTimer = null;
+  function persistState(pushToCloud = true) {
+    try {
+      localStorage.setItem(LS_STATE_KEY, JSON.stringify({ state, adjustments, pucRules, savedAt: new Date().toISOString() }));
+    } catch (e) {
+      console.warn('Error guardando localStorage:', e);
+    }
+    if (pushToCloud && gsheetsUrl) {
+      clearTimeout(cloudSaveTimer);
+      cloudSaveTimer = setTimeout(() => syncPushToGoogleSheets(false), 450);
+    }
+  }
+
+  async function syncPushToGoogleSheets(showModalFeedback = true) {
+    if (!gsheetsUrl) return false;
+    updateSyncBadge('saving', 'Guardando en Sheets...');
+    const msgEl = document.getElementById('gsheets-msg');
+    try {
+      const { summaryRows, companyRows } = buildSheetsTablesForCloud();
+      const res = await fetch(gsheetsUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          pin: gsheetsPin,
+          payload: { state, adjustments, pucRules },
+          summaryRows,
+          companyRows
+        })
+      });
+      const json = await res.json();
+      if (!json.ok) throw new Error(json.error || 'Error desconocido en Apps Script');
+      updateSyncBadge('synced', 'Sheets Sincronizado');
+      if (showModalFeedback && msgEl) {
+        msgEl.className = 'rounded-xl p-3 text-xs bg-emerald-50 text-emerald-800 border border-emerald-200';
+        msgEl.innerHTML = `<strong>¡Conectado y guardado en Google Sheets!</strong> A partir de ahora cada cambio se guarda automáticamente en la nube.`;
+      }
+      return true;
+    } catch (err) {
+      updateSyncBadge('error', 'Error Sheets');
+      if (showModalFeedback && msgEl) {
+        msgEl.className = 'rounded-xl p-3 text-xs bg-rose-50 text-rose-700 border border-rose-200';
+        msgEl.textContent = 'No se pudo conectar con Google Sheets: ' + err.message;
+      }
+      return false;
+    }
+  }
+
+  async function syncPullFromGoogleSheets(showModalFeedback = true) {
+    if (!gsheetsUrl) return false;
+    updateSyncBadge('saving', 'Cargando de Sheets...');
+    const msgEl = document.getElementById('gsheets-msg');
+    try {
+      const sep = gsheetsUrl.includes('?') ? '&' : '?';
+      const fullUrl = gsheetsPin ? `${gsheetsUrl}${sep}pin=${encodeURIComponent(gsheetsPin)}` : gsheetsUrl;
+      const res = await fetch(fullUrl);
+      const json = await res.json();
+      if (!json.ok) throw new Error(json.error || 'Error leyendo de Apps Script');
+      if (json.empty || !json.payload) {
+        updateSyncBadge('synced', 'Sheets Conectado');
+        if (showModalFeedback && msgEl) {
+          msgEl.className = 'rounded-xl p-3 text-xs bg-sky-50 text-sky-700 border border-sky-200';
+          msgEl.textContent = 'Google Sheets conectado, pero aún no tiene datos guardados. Sube un Excel y se guardará automáticamente.';
+        }
+        return true;
+      }
+      if (json.payload.state) state = json.payload.state;
+      if (Array.isArray(json.payload.adjustments)) adjustments = json.payload.adjustments;
+      if (json.payload.pucRules) pucRules = { ...pucRules, ...json.payload.pucRules };
+      persistState(false);
+      document.getElementById('source-file-label').textContent = `Fuente: ${state.sourceFile}`;
+      document.getElementById('status-pill').innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500"></span> Sincronizado con Google Sheets`;
+      populateCompareSelects();
+      renderAll();
+      updateSyncBadge('synced', 'Sheets Sincronizado');
+      if (showModalFeedback && msgEl) {
+        msgEl.className = 'rounded-xl p-3 text-xs bg-emerald-50 text-emerald-800 border border-emerald-200';
+        msgEl.innerHTML = `<strong>¡Datos cargados desde Google Sheets!</strong> Última actualización: ${json.updatedAt ? new Date(json.updatedAt).toLocaleString('es-CO') : 'reciente'}.`;
+      }
+      return true;
+    } catch (err) {
+      updateSyncBadge('error', 'Error Sheets');
+      if (showModalFeedback && msgEl) {
+        msgEl.className = 'rounded-xl p-3 text-xs bg-rose-50 text-rose-700 border border-rose-200';
+        msgEl.textContent = 'No se pudo leer de Google Sheets: ' + err.message;
+      }
+      return false;
+    }
+  }
 
   let charts = {
     evolution: null,
@@ -659,6 +828,7 @@
           const val = parseFloat(e.target.value) || 0;
           if (kind === 'line') state.ingresos[parseInt(i1, 10)].values[m] = val;
           else state.ingresos[parseInt(i1, 10)].children[parseInt(i2, 10)].values[m] = val;
+          persistState(true);
           renderAll();
         });
       });
@@ -950,13 +1120,14 @@
     list.querySelectorAll('.adj-toggle').forEach(chk => {
       chk.addEventListener('change', e => {
         const item = adjustments.find(a => a.id === e.target.dataset.id);
-        if (item) { item.active = e.target.checked; renderAll(); }
+        if (item) { item.active = e.target.checked; persistState(true); renderAll(); }
       });
     });
 
     list.querySelectorAll('.adj-del').forEach(btn => {
       btn.addEventListener('click', () => {
         adjustments = adjustments.filter(a => a.id !== btn.dataset.id);
+        persistState(true);
         renderAll();
       });
     });
@@ -1061,6 +1232,7 @@
         status.innerHTML = `<strong>¡Consolidado cargado!</strong> Se detectaron <strong>${state.activeMonthsCount} meses</strong> con información.`;
 
         populateCompareSelects();
+        persistState(true);
         renderAll();
       } catch (err) {
         status.classList.remove('bg-sky-50', 'text-sky-700');
@@ -1465,6 +1637,7 @@
       selectedPeriod = 'ytd';
       compareFrom = 6;
       compareTo = 7;
+      localStorage.removeItem(LS_STATE_KEY);
       document.getElementById('source-file-label').textContent = `Fuente: ${state.sourceFile}`;
       document.getElementById('status-pill').innerHTML = `<span class="w-2 h-2 rounded-full bg-sky-500"></span> Base en 0 · Lista para cargar descarga ERP`;
       document.getElementById('upload-status').classList.add('hidden');
@@ -1498,14 +1671,15 @@
 
       const compName = state.companies.find(c => c.id === cid)?.name || cid;
       document.getElementById('source-file-label').textContent = `Fuente: ${erpPreview.fileName} (${compName})`;
-      document.getElementById('status-pill').innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500"></span> ERP cargado: ${compName} (Ene–${state.months[state.activeMonthsCount - 1].slice(0, 3)})`;
+      document.getElementById('status-pill').innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500"></span> ERP guardado: ${compName} (Ene–${state.months[state.activeMonthsCount - 1].slice(0, 3)})`;
 
       const status = document.getElementById('upload-status');
       status.classList.remove('hidden', 'bg-rose-50', 'text-rose-700');
       status.classList.add('bg-emerald-50', 'text-emerald-800', 'border', 'border-emerald-200');
-      status.innerHTML = `<strong>¡Aplicado al Consolidado!</strong> Se cargaron <strong>${state.activeMonthsCount} meses</strong> de <strong>${compName}</strong> desde los códigos PUC del ERP${includeIng4 ? ' (incluyendo Ingresos Cuenta 4)' : ''}. Ve a <strong>Resumen Ejecutivo</strong> o <strong>Tabla Consolidada</strong> para ver los resultados.`;
+      status.innerHTML = `<strong>¡Aplicado y guardado!</strong> Se cargaron <strong>${state.activeMonthsCount} meses</strong> de <strong>${compName}</strong> desde los códigos PUC del ERP${includeIng4 ? ' (incluyendo Ingresos Cuenta 4)' : ''}.`;
 
       populateCompareSelects();
+      persistState(true);
       renderAll();
     });
 
@@ -1527,8 +1701,88 @@
       });
       document.getElementById('adj-amount').value = '';
       document.getElementById('adj-reason').value = '';
+      persistState(true);
       renderAll();
     });
+
+    // Google Sheets Modal bindings
+    const gsModal = document.getElementById('gsheets-modal');
+    const gsUrlInp = document.getElementById('gsheets-url-input');
+    const gsPinInp = document.getElementById('gsheets-pin-input');
+    const gsMsg = document.getElementById('gsheets-msg');
+
+    document.getElementById('btn-gsheets-modal').addEventListener('click', () => {
+      gsUrlInp.value = gsheetsUrl;
+      gsPinInp.value = gsheetsPin;
+      gsMsg.classList.add('hidden');
+      gsModal.classList.remove('hidden');
+      lucide.createIcons();
+    });
+    document.getElementById('btn-close-gsheets').addEventListener('click', () => gsModal.classList.add('hidden'));
+    gsModal.addEventListener('click', e => { if (e.target === gsModal) gsModal.classList.add('hidden'); });
+
+    document.getElementById('btn-gsheets-save').addEventListener('click', async () => {
+      gsheetsUrl = gsUrlInp.value.trim();
+      gsheetsPin = gsPinInp.value.trim();
+      if (!gsheetsUrl) {
+        gsMsg.className = 'rounded-xl p-3 text-xs bg-rose-50 text-rose-700 border border-rose-200';
+        gsMsg.textContent = 'Pega primero la URL de tu Google Apps Script (terminada en /exec).';
+        return;
+      }
+      localStorage.setItem(LS_GSHEETS_URL, gsheetsUrl);
+      localStorage.setItem(LS_GSHEETS_PIN, gsheetsPin);
+      await syncPushToGoogleSheets(true);
+    });
+
+    document.getElementById('btn-gsheets-pull').addEventListener('click', async () => {
+      gsheetsUrl = gsUrlInp.value.trim();
+      gsheetsPin = gsPinInp.value.trim();
+      if (!gsheetsUrl) {
+        gsMsg.className = 'rounded-xl p-3 text-xs bg-rose-50 text-rose-700 border border-rose-200';
+        gsMsg.textContent = 'Pega primero la URL de tu Google Apps Script.';
+        return;
+      }
+      localStorage.setItem(LS_GSHEETS_URL, gsheetsUrl);
+      localStorage.setItem(LS_GSHEETS_PIN, gsheetsPin);
+      await syncPullFromGoogleSheets(true);
+    });
+
+    document.getElementById('btn-gsheets-share').addEventListener('click', () => {
+      const url = gsUrlInp.value.trim() || gsheetsUrl;
+      if (!url) {
+        gsMsg.className = 'rounded-xl p-3 text-xs bg-rose-50 text-rose-700 border border-rose-200';
+        gsMsg.textContent = 'Primero pega la URL de Google Apps Script.';
+        return;
+      }
+      const share = `${window.location.origin}${window.location.pathname}?api=${encodeURIComponent(url)}`;
+      navigator.clipboard.writeText(share).then(() => {
+        gsMsg.className = 'rounded-xl p-3 text-xs bg-emerald-50 text-emerald-800 border border-emerald-200';
+        gsMsg.textContent = '¡Enlace conectado copiado! Cualquier persona que lo abra cargará los datos directo de tu Google Sheet.';
+      });
+    });
+
+    document.getElementById('btn-copy-script').addEventListener('click', async () => {
+      try {
+        const res = await fetch('google-apps-script.gs');
+        const code = await res.text();
+        await navigator.clipboard.writeText(code);
+        gsMsg.className = 'rounded-xl p-3 text-xs bg-emerald-50 text-emerald-800 border border-emerald-200';
+        gsMsg.textContent = '¡Código de Google Apps Script copiado al portapapeles! Pégalo en Extensiones → Apps Script de tu Google Sheet.';
+      } catch (err) {
+        gsMsg.className = 'rounded-xl p-3 text-xs bg-rose-50 text-rose-700 border border-rose-200';
+        gsMsg.textContent = 'No se pudo copiar automáticamente; abre google-apps-script.gs desde el repositorio.';
+      }
+    });
+
+    // If state was restored from localStorage, update labels
+    if (localStorage.getItem(LS_STATE_KEY)) {
+      document.getElementById('source-file-label').textContent = `Fuente: ${state.sourceFile}`;
+      document.getElementById('status-pill').innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500"></span> Guardado automático activo`;
+    }
+    // If Google Sheets URL is already configured, pull latest on boot!
+    if (gsheetsUrl) {
+      syncPullFromGoogleSheets(false);
+    }
 
     document.querySelectorAll('.tab-btn, .tab-btn-mobile').forEach(btn => {
       btn.addEventListener('click', () => switchTab(btn.dataset.tab));
@@ -1593,6 +1847,7 @@
       if (!state.customNotes) state.customNotes = [];
       state.customNotes.push({ tag: 'Gerencia · Nuevo', text: txt });
       inp.value = '';
+      persistState(true);
       renderMoversAndNotes();
     });
 
