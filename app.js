@@ -62,7 +62,7 @@
   let selectedPeriod = 'ytd'; // 'ytd' or month index 0..11
   let compareFrom = 6; // Julio
   let compareTo = 7;   // Agosto
-  let unitMode = 'M';  // 'M' or 'exact'
+  let unitMode = 'exact';  // 'exact' or 'M'
   let editMode = false;
   let expandedGroups = new Set(['funeraria', 'costos']);
   let companyCatFilter = 'all';
