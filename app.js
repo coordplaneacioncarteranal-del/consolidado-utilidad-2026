@@ -71,6 +71,27 @@
   let pucRules = { ex5160: true, ex5165: true, ex54: true, prorrate511570: true };
   let adjustments = JSON.parse(JSON.stringify(window.INITIAL_DATA.initialAdjustments || []));
 
+  // Ensure ing_erp is migrated to per-company group (even if loaded from older localStorage / Google Sheets)
+  function ensurePerCompanyErpIngresos() {
+    const idx = state.ingresos.findIndex(i => i.id === 'ing_erp');
+    if (idx === -1) return;
+    const item = state.ingresos[idx];
+    if (item.type !== 'group') {
+      const prevVals = Array.isArray(item.values) ? item.values.slice() : new Array(12).fill(0);
+      state.ingresos[idx] = {
+        id: 'ing_erp',
+        name: 'INGRESOS CONTABLES ERP (CUENTA 4)',
+        type: 'group',
+        children: state.companies.map(c => ({
+          id: `erp_ing_${c.id}`,
+          name: c.name,
+          values: c.id === 'jdr' ? prevVals : new Array(12).fill(0),
+          note: ''
+        }))
+      };
+    }
+  }
+
   // Restore saved state from localStorage immediately on boot
   (function restoreLocalState() {
     try {
@@ -80,6 +101,7 @@
       if (saved && saved.state) state = saved.state;
       if (saved && Array.isArray(saved.adjustments)) adjustments = saved.adjustments;
       if (saved && saved.pucRules) pucRules = { ...pucRules, ...saved.pucRules };
+      ensurePerCompanyErpIngresos();
     } catch (e) {
       console.warn('No se pudo restaurar localStorage:', e);
     }
@@ -200,6 +222,7 @@
       if (json.payload.state) state = json.payload.state;
       if (Array.isArray(json.payload.adjustments)) adjustments = json.payload.adjustments;
       if (json.payload.pucRules) pucRules = { ...pucRules, ...json.payload.pucRules };
+      ensurePerCompanyErpIngresos();
       persistState(false);
       document.getElementById('source-file-label').textContent = `Fuente: ${state.sourceFile}`;
       document.getElementById('status-pill').innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500"></span> Sincronizado con Google Sheets`;
@@ -1642,6 +1665,40 @@
     lucide.createIcons();
   }
 
+  function renderCompanyLoadPills() {
+    const el = document.getElementById('company-load-pills');
+    if (!el) return;
+    const selectedCid = document.getElementById('erp-company-select')?.value || 'jdr';
+    el.innerHTML = state.companies.map(c => {
+      const g = state.gastosByCompany[c.id] || {};
+      const total = ['admin', 'ventas', 'no_op', 'costos'].reduce((acc, cat) =>
+        acc + (g[cat] || []).reduce((a, b) => a + Math.abs(b || 0), 0), 0
+      );
+      const hasData = total > 0;
+      const isSelected = c.id === selectedCid;
+      const cls = isSelected
+        ? 'bg-slate-900 text-white border-slate-900'
+        : (hasData ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100' : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100');
+      return `<button type="button" data-pick-comp="${c.id}" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${cls}">
+        <span>${hasData ? '✓' : '○'}</span>
+        <span>${c.short}</span>
+      </button>`;
+    }).join('');
+
+    el.querySelectorAll('[data-pick-comp]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const cid = btn.dataset.pickComp;
+        const sel = document.getElementById('erp-company-select');
+        if (sel) sel.value = cid;
+        if (erpPreview) {
+          erpPreview.companyId = cid;
+          renderErpPreview();
+        }
+        renderCompanyLoadPills();
+      });
+    });
+  }
+
   function renderAll() {
     renderKPIs();
     renderCharts();
@@ -1651,6 +1708,7 @@
     renderAudit();
     renderErpPreview();
     renderAdjustments();
+    renderCompanyLoadPills();
     lucide.createIcons();
   }
 
@@ -1701,38 +1759,60 @@
       renderAll();
     });
 
+    // Sync erpPreview.companyId whenever user changes target company dropdown
+    document.getElementById('erp-company-select').addEventListener('change', e => {
+      if (erpPreview) {
+        erpPreview.companyId = e.target.value;
+        renderErpPreview();
+      }
+      renderCompanyLoadPills();
+    });
+
     // Apply ERP Preview to Consolidado
     document.getElementById('btn-apply-erp').addEventListener('click', () => {
       if (!erpPreview) return;
+      ensurePerCompanyErpIngresos();
       const grouped = computeErpGrouped(erpPreview);
-      const cid = erpPreview.companyId;
+      // Always read the currently selected company from the dropdown!
+      const cid = document.getElementById('erp-company-select').value;
+      erpPreview.companyId = cid;
+
       state.gastosByCompany[cid] = {
         admin: grouped.admin,
         ventas: grouped.ventas,
         no_op: grouped.no_op,
         costos: grouped.costos
       };
-      // Optionally load Cuenta 4 into Ingresos Contables ERP
+
+      // Store Cuenta 4 per company (NEVER overwrites other companies!)
       const includeIng4 = document.getElementById('rule-include-ing4').checked;
       if (includeIng4) {
-        const erpIngLine = state.ingresos.find(i => i.id === 'ing_erp');
-        if (erpIngLine) {
-          erpIngLine.values = grouped.ingresos.slice();
+        const erpIngGroup = state.ingresos.find(i => i.id === 'ing_erp');
+        if (erpIngGroup && erpIngGroup.children) {
+          const compChild = erpIngGroup.children.find(ch => ch.id === `erp_ing_${cid}`);
+          if (compChild) {
+            compChild.values = grouped.ingresos.slice();
+          }
         }
       }
-      state.activeMonthsCount = erpPreview.monthsDetected || 11;
+
+      const prevMonths = state.activeMonthsCount || 0;
+      const newMonths = erpPreview.monthsDetected || 11;
+      // Keep the max months loaded across companies (or set to newMonths if coming from 12-month zero state)
+      const hadAnyData = state.companies.some(c => c.id !== cid && ['admin','ventas','no_op','costos'].some(cat => (state.gastosByCompany[c.id]?.[cat] || []).some(v => v !== 0)));
+      state.activeMonthsCount = hadAnyData ? Math.max(prevMonths, newMonths) : newMonths;
       compareFrom = Math.max(0, state.activeMonthsCount - 2);
       compareTo = Math.max(0, state.activeMonthsCount - 1);
-      state.sourceFile = erpPreview.fileName;
 
       const compName = state.companies.find(c => c.id === cid)?.name || cid;
-      document.getElementById('source-file-label').textContent = `Fuente: ${erpPreview.fileName} (${compName})`;
-      document.getElementById('status-pill').innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500"></span> ERP guardado: ${compName} (Ene–${state.months[state.activeMonthsCount - 1].slice(0, 3)})`;
+      state.sourceFile = `Consolidado Multi-Empresa (Último: ${compName})`;
+      document.getElementById('source-file-label').textContent = `Fuente: ${state.sourceFile}`;
+      document.getElementById('status-pill').innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500"></span> Guardado: ${compName} sumado al consolidado`;
 
       const status = document.getElementById('upload-status');
       status.classList.remove('hidden', 'bg-rose-50', 'text-rose-700');
       status.classList.add('bg-emerald-50', 'text-emerald-800', 'border', 'border-emerald-200');
-      status.innerHTML = `<strong>¡Aplicado y guardado!</strong> Se cargaron <strong>${state.activeMonthsCount} meses</strong> de <strong>${compName}</strong> desde los códigos PUC del ERP${includeIng4 ? ' (incluyendo Ingresos Cuenta 4)' : ''}.`;
+      status.innerHTML = `<strong>¡${compName} sumado al Consolidado!</strong> Sus costos, gastos${includeIng4 ? ' e ingresos (Cuenta 4)' : ''} se guardaron en su propia empresa sin borrar las demás.`;
 
       populateCompareSelects();
       persistState(true);
@@ -1915,7 +1995,12 @@
     const dz = document.getElementById('dropzone');
     const fi = document.getElementById('file-input');
     dz.addEventListener('click', () => fi.click());
-    fi.addEventListener('change', e => { if (e.target.files[0]) handleExcelFile(e.target.files[0]); });
+    fi.addEventListener('change', e => {
+      if (e.target.files[0]) {
+        handleExcelFile(e.target.files[0]);
+        e.target.value = '';
+      }
+    });
     dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('dropzone-active'); });
     dz.addEventListener('dragleave', () => dz.classList.remove('dropzone-active'));
     dz.addEventListener('drop', e => {

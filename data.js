@@ -56,9 +56,16 @@ window.INITIAL_DATA = {
     {
       "id": "ing_erp",
       "name": "INGRESOS CONTABLES ERP (CUENTA 4)",
-      "type": "line",
-      "values": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-      "note": ""
+      "type": "group",
+      "children": [
+        { "id": "erp_ing_jdr", "name": "Jardines del Renacer SAS (JDR)", "values": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "note": "" },
+        { "id": "erp_ing_sas_no_ded", "name": "SAS No Deducible (SAS 2)", "values": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "note": "" },
+        { "id": "erp_ing_apoyo", "name": "Apoyo Exequial", "values": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "note": "" },
+        { "id": "erp_ing_coopsercom", "name": "Coopsercom", "values": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "note": "" },
+        { "id": "erp_ing_seguros", "name": "Renacer Seguros", "values": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "note": "" },
+        { "id": "erp_ing_abogados", "name": "Renacer Abogados", "values": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "note": "" },
+        { "id": "erp_ing_trascender", "name": "Trascender (PCT)", "values": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "note": "" }
+      ]
     }
   ],
   "companies": [
