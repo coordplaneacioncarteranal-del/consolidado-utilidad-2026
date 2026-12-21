@@ -5,13 +5,21 @@
   const LS_GSHEETS_URL = 'consolidado_utilidad_2026_gsheets_url';
   const LS_GSHEETS_PIN = 'consolidado_utilidad_2026_gsheets_pin';
 
-  let gsheetsUrl = localStorage.getItem(LS_GSHEETS_URL) || '';
+  function normalizeAppsScriptUrl(url) {
+    if (!url) return '';
+    let u = url.trim();
+    // Convert Google Workspace domain-scoped URL (/a/macros/domain.com/s/...) to standard (/macros/s/...)
+    u = u.replace(/https:\/\/script\.google\.com\/a\/macros\/[^/]+\/s\//i, 'https://script.google.com/macros/s/');
+    return u;
+  }
+
+  let gsheetsUrl = normalizeAppsScriptUrl(localStorage.getItem(LS_GSHEETS_URL) || '');
   let gsheetsPin = localStorage.getItem(LS_GSHEETS_PIN) || '';
 
   // Allow sharing a pre-connected link via ?api=https://script.google.com/.../exec
   const urlParams = new URLSearchParams(window.location.search);
   if (urlParams.get('api')) {
-    gsheetsUrl = urlParams.get('api').trim();
+    gsheetsUrl = normalizeAppsScriptUrl(urlParams.get('api'));
     localStorage.setItem(LS_GSHEETS_URL, gsheetsUrl);
   }
   if (urlParams.get('pin')) {
@@ -136,7 +144,7 @@
       updateSyncBadge('error', 'Error Sheets');
       if (showModalFeedback && msgEl) {
         msgEl.className = 'rounded-xl p-3 text-xs bg-rose-50 text-rose-700 border border-rose-200';
-        msgEl.textContent = 'No se pudo conectar con Google Sheets: ' + err.message;
+        msgEl.innerHTML = `<strong>No se pudo conectar (${err.message}).</strong><br>Si usaste una cuenta corporativa (<code>@jardinesdelrenacer.co</code>), Google Workspace suele bloquear accesos externos. Verifica que en Apps Script esté en <strong>"Quién tiene acceso: Cualquier persona"</strong>, o créalo en una Google Sheet de tu cuenta personal <strong>@gmail.com</strong>.`;
       }
       return false;
     }
@@ -1722,7 +1730,8 @@
     gsModal.addEventListener('click', e => { if (e.target === gsModal) gsModal.classList.add('hidden'); });
 
     document.getElementById('btn-gsheets-save').addEventListener('click', async () => {
-      gsheetsUrl = gsUrlInp.value.trim();
+      gsheetsUrl = normalizeAppsScriptUrl(gsUrlInp.value);
+      gsUrlInp.value = gsheetsUrl;
       gsheetsPin = gsPinInp.value.trim();
       if (!gsheetsUrl) {
         gsMsg.className = 'rounded-xl p-3 text-xs bg-rose-50 text-rose-700 border border-rose-200';
@@ -1735,7 +1744,8 @@
     });
 
     document.getElementById('btn-gsheets-pull').addEventListener('click', async () => {
-      gsheetsUrl = gsUrlInp.value.trim();
+      gsheetsUrl = normalizeAppsScriptUrl(gsUrlInp.value);
+      gsUrlInp.value = gsheetsUrl;
       gsheetsPin = gsPinInp.value.trim();
       if (!gsheetsUrl) {
         gsMsg.className = 'rounded-xl p-3 text-xs bg-rose-50 text-rose-700 border border-rose-200';
