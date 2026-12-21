@@ -1,17 +1,15 @@
 /**
  * Consolidado de Utilidad 2026 — Backend en Google Sheets (Apps Script)
+ * Soporta sincronización bidireccional con la pestaña INGRESOS_DRIVE.
  *
- * INSTRUCCIONES (toma 1 minuto):
- * 1. Abre tu Google Sheet -> menú "Extensiones" -> "Apps Script".
- * 2. Borra el código que aparece por defecto y pega TODO este archivo.
- * 3. (Opcional) Cambia SECRET_PIN por una clave corta si deseas proteger el acceso.
- * 4. Haz clic en "Implementar" -> "Nueva implementación" -> Tipo: "Aplicación web".
- *    - Ejecutar como: "Yo"
- *    - Quién tiene acceso: "Cualquier persona"
- * 5. Copia la URL generada (termina en /exec) y pégala en el botón "Google Sheets" de la web.
+ * PARA ACTUALIZAR (mantiene la misma URL /exec):
+ * 1. Abre tu Google Sheet -> Extensiones -> Apps Script.
+ * 2. Reemplaza todo el código por este y guarda (Ctrl+S).
+ * 3. Implementar -> Administrar implementaciones -> ícono lápiz (Editar)
+ *    -> Versión: "Nueva versión" -> Implementar.
  */
 
-const SECRET_PIN = ""; // Déjalo vacío "" o pon una clave ej: "2026"
+const SECRET_PIN = ""; // Déjalo vacío "" o pon una clave si deseas
 
 function getOrCreateSheet(ss, name) {
   let sh = ss.getSheetByName(name);
@@ -25,6 +23,27 @@ function jsonResponse(obj) {
     .setMimeType(ContentService.MimeType.JSON);
 }
 
+function readIngresosDrive(ss) {
+  const sh = ss.getSheetByName("INGRESOS_DRIVE");
+  if (!sh) return null;
+  const values = sh.getDataRange().getValues();
+  if (values.length < 2) return null;
+
+  const map = {};
+  for (let r = 1; r < values.length; r++) {
+    const id = String(values[r][0] || "").trim();
+    if (!id) continue;
+    const nums = [];
+    for (let m = 0; m < 12; m++) {
+      const raw = values[r][2 + m];
+      const n = typeof raw === "number" ? raw : parseFloat(String(raw || "0").replace(/[^0-9.-]/g, ""));
+      nums.push(isNaN(n) ? 0 : Math.round(n * 100) / 100);
+    }
+    map[id] = nums;
+  }
+  return Object.keys(map).length > 0 ? map : null;
+}
+
 function doGet(e) {
   try {
     const pin = (e && e.parameter && e.parameter.pin) ? String(e.parameter.pin) : "";
@@ -33,22 +52,24 @@ function doGet(e) {
     }
 
     const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const ingresosDrive = readIngresosDrive(ss);
     const db = ss.getSheetByName("DB_STATE");
     if (!db) {
-      return jsonResponse({ ok: true, empty: true, updatedAt: null, payload: null });
+      return jsonResponse({ ok: true, empty: true, updatedAt: null, payload: null, ingresosDrive });
     }
 
     const raw = db.getRange("A2").getValue();
     const updatedAt = db.getRange("B2").getValue();
     if (!raw) {
-      return jsonResponse({ ok: true, empty: true, updatedAt: null, payload: null });
+      return jsonResponse({ ok: true, empty: true, updatedAt: null, payload: null, ingresosDrive });
     }
 
     return jsonResponse({
       ok: true,
       empty: false,
       updatedAt: updatedAt || null,
-      payload: JSON.parse(raw)
+      payload: JSON.parse(raw),
+      ingresosDrive
     });
   } catch (err) {
     return jsonResponse({ ok: false, error: String(err) });
@@ -75,7 +96,21 @@ function doPost(e) {
       (body.payload && body.payload.state && body.payload.state.sourceFile) || "Web"
     ]]);
 
-    // 2. Actualizar hoja legible CONSOLIDADO (si la web envía la tabla resumen)
+    // 2. Actualizar hoja editable INGRESOS_DRIVE (bidireccional)
+    if (body.ingresosDriveRows && body.ingresosDriveRows.length > 0) {
+      const existing = ss.getSheetByName("INGRESOS_DRIVE");
+      // Crear si no existe, o actualizar cuando la web edite ingresos explícitamente
+      if (!existing || body.writeIngresosDrive) {
+        const shIng = getOrCreateSheet(ss, "INGRESOS_DRIVE");
+        shIng.clearContents();
+        shIng.getRange(1, 1, body.ingresosDriveRows.length, body.ingresosDriveRows[0].length)
+          .setValues(body.ingresosDriveRows);
+        shIng.getRange(1, 1, 1, body.ingresosDriveRows[0].length).setFontWeight("bold");
+        shIng.getRange(2, 3, body.ingresosDriveRows.length - 1, 12).setNumberFormat("$#,##0");
+      }
+    }
+
+    // 3. Actualizar hoja legible CONSOLIDADO
     if (body.summaryRows && body.summaryRows.length > 0) {
       const shCons = getOrCreateSheet(ss, "CONSOLIDADO");
       shCons.clearContents();
@@ -84,7 +119,7 @@ function doPost(e) {
       shCons.getRange(1, 1, 1, body.summaryRows[0].length).setFontWeight("bold");
     }
 
-    // 3. Actualizar hoja legible POR_EMPRESA
+    // 4. Actualizar hoja legible POR_EMPRESA
     if (body.companyRows && body.companyRows.length > 0) {
       const shComp = getOrCreateSheet(ss, "POR_EMPRESA");
       shComp.clearContents();

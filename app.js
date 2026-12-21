@@ -175,28 +175,78 @@
       );
       companyRows.push([comp.name, ...vals, vals.reduce((a, b) => a + b, 0)]);
     });
-    return { summaryRows, companyRows };
+
+    // Bidirectional editable sheet: INGRESOS_DRIVE (ID, CONCEPTO, ENERO..DICIEMBRE)
+    const ingresosDriveRows = [['ID', 'CONCEPTO (NO BORRAR COLUMNA A)', ...state.months]];
+    state.ingresos.forEach(item => {
+      if (item.id === 'ing_erp') return;
+      if (item.type === 'group' && item.children) {
+        item.children.forEach(ch => {
+          ingresosDriveRows.push([ch.id, `${item.name} - ${ch.name}`, ...ch.values.map(v => Math.round(v || 0))]);
+        });
+      } else {
+        ingresosDriveRows.push([item.id, item.name, ...item.values.map(v => Math.round(v || 0))]);
+      }
+    });
+
+    return { summaryRows, companyRows, ingresosDriveRows };
+  }
+
+  function applyIngresosDriveMap(driveMap) {
+    if (!driveMap) return false;
+    let changed = false;
+    state.ingresos.forEach(item => {
+      if (item.id === 'ing_erp') return;
+      if (item.type === 'group' && item.children) {
+        item.children.forEach(ch => {
+          if (Array.isArray(driveMap[ch.id])) {
+            ch.values = driveMap[ch.id].slice(0, 12);
+            changed = true;
+          }
+        });
+      } else if (Array.isArray(driveMap[item.id])) {
+        item.values = driveMap[item.id].slice(0, 12);
+        changed = true;
+      }
+    });
+    if (changed) {
+      // Expand activeMonthsCount if Drive has revenues in later months (e.g. Sep-Dic)
+      const totIng = getTotalIngresosByMonth();
+      for (let m = 11; m >= 0; m--) {
+        if (totIng[m] > 0 && m + 1 > state.activeMonthsCount) {
+          state.activeMonthsCount = m + 1;
+          break;
+        }
+      }
+    }
+    return changed;
   }
 
   let cloudSaveTimer = null;
-  function persistState(pushToCloud = true) {
+  let pendingWriteIngresosDrive = false;
+  function persistState(pushToCloud = true, writeIngresosDrive = false) {
     try {
       localStorage.setItem(LS_STATE_KEY, JSON.stringify({ state, adjustments, pucRules, savedAt: new Date().toISOString() }));
     } catch (e) {
       console.warn('Error guardando localStorage:', e);
     }
+    if (writeIngresosDrive) pendingWriteIngresosDrive = true;
     if (pushToCloud && gsheetsUrl) {
       clearTimeout(cloudSaveTimer);
-      cloudSaveTimer = setTimeout(() => syncPushToGoogleSheets(false), 450);
+      cloudSaveTimer = setTimeout(() => {
+        const shouldWriteIng = pendingWriteIngresosDrive;
+        pendingWriteIngresosDrive = false;
+        syncPushToGoogleSheets(false, shouldWriteIng);
+      }, 450);
     }
   }
 
-  async function syncPushToGoogleSheets(showModalFeedback = true) {
+  async function syncPushToGoogleSheets(showModalFeedback = true, writeIngresosDrive = false) {
     if (!gsheetsUrl) return false;
     updateSyncBadge('saving', 'Guardando en Sheets...');
     const msgEl = document.getElementById('gsheets-msg');
     try {
-      const { summaryRows, companyRows } = buildSheetsTablesForCloud();
+      const { summaryRows, companyRows, ingresosDriveRows } = buildSheetsTablesForCloud();
       const res = await fetch(gsheetsUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -204,7 +254,9 @@
           pin: gsheetsPin,
           payload: { state, adjustments, pucRules },
           summaryRows,
-          companyRows
+          companyRows,
+          ingresosDriveRows,
+          writeIngresosDrive
         })
       });
       const json = await res.json();
@@ -248,6 +300,8 @@
       if (json.payload.pucRules) pucRules = { ...pucRules, ...json.payload.pucRules };
       ensurePerCompanyErpIngresos();
       const seeded = ensureManualIngresosSeeded();
+      // Merge manual ingresos edited directly in Google Sheet tab "INGRESOS_DRIVE"
+      applyIngresosDriveMap(json.ingresosDrive);
       persistState(seeded);
       document.getElementById('source-file-label').textContent = `Fuente: ${state.sourceFile}`;
       document.getElementById('status-pill').innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500"></span> Sincronizado con Google Sheets`;
@@ -914,7 +968,7 @@
           const val = parseFloat(e.target.value) || 0;
           if (kind === 'line') state.ingresos[parseInt(i1, 10)].values[m] = val;
           else state.ingresos[parseInt(i1, 10)].children[parseInt(i2, 10)].values[m] = val;
-          persistState(true);
+          persistState(true, true);
           renderAll();
         });
       });
