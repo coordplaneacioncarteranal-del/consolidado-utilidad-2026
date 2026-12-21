@@ -1,0 +1,6 @@
+# Ignorar archivos contables y de Excel (datos confidenciales)
+*.xlsx
+*.xls
+*.csv
+.DS_Store
+Thumbs.db

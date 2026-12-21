@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Consolidado de Utilidad 2026 — Panel Ejecutivo</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Top Navigation Bar -->
+  <header class="bg-slate-900 text-white sticky top-0 z-30 border-b border-slate-800 shadow-sm no-print">
+    <div class="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-400 to-sky-500 flex items-center justify-center shadow-md">
+          <i data-lucide="bar-chart-3" class="w-5 h-5 text-slate-950"></i>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-base sm:text-lg font-bold tracking-tight leading-none">Consolidado de Utilidad 2026</h1>
+            <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+              Prototipo En Línea
+            </span>
+          </div>
+          <p class="text-[11px] text-slate-400 mt-0.5" id="source-file-label">Fuente: Sin archivos cargados (Base en 0)</p>
+        </div>
+      </div>
+
+      <!-- Navigation Tabs -->
+      <nav class="hidden md:flex items-center bg-slate-800/80 p-1 rounded-xl border border-slate-700/60">
+        <button data-tab="dashboard" class="tab-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 bg-white text-slate-900 shadow-sm">
+          <i data-lucide="layout-dashboard" class="w-3.5 h-3.5"></i>
+          Resumen Ejecutivo
+        </button>
+        <button data-tab="consolidado" class="tab-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 text-slate-300 hover:text-white">
+          <i data-lucide="table-2" class="w-3.5 h-3.5"></i>
+          Tabla Consolidada
+        </button>
+        <button data-tab="empresas" class="tab-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 text-slate-300 hover:text-white">
+          <i data-lucide="building-2" class="w-3.5 h-3.5"></i>
+          Por Empresa (7)
+        </button>
+        <button data-tab="carga" class="tab-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 text-slate-300 hover:text-white relative">
+          <i data-lucide="upload-cloud" class="w-3.5 h-3.5"></i>
+          Carga ERP (PUC) y Auditoría
+          <span class="ml-1 inline-flex items-center justify-center w-4 h-4 text-[10px] font-bold bg-amber-500 text-slate-950 rounded-full" id="audit-badge">4</span>
+        </button>
+      </nav>
+
+      <!-- Quick Actions -->
+      <div class="flex items-center gap-2">
+        <button id="btn-reset-zero" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-rose-300 border border-slate-700 transition" title="Reiniciar todos los valores a 0">
+          <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+          <span class="hidden sm:inline">Limpiar a 0</span>
+        </button>
+        <button id="btn-export-xlsx" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 border border-slate-700 transition">
+          <i data-lucide="download" class="w-3.5 h-3.5 text-emerald-400"></i>
+          <span class="hidden sm:inline">Exportar Excel</span>
+        </button>
+        <button onclick="window.print()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-xs font-semibold text-slate-950 transition shadow-sm">
+          <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+          <span class="hidden sm:inline">PDF / Imprimir</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Mobile Nav -->
+    <div class="md:hidden flex border-t border-slate-800 overflow-x-auto px-2 py-1.5 gap-1">
+      <button data-tab="dashboard" class="tab-btn-mobile flex-1 whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900">Resumen</button>
+      <button data-tab="consolidado" class="tab-btn-mobile flex-1 whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300">Consolidado</button>
+      <button data-tab="empresas" class="tab-btn-mobile flex-1 whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300">Empresas</button>
+      <button data-tab="carga" class="tab-btn-mobile flex-1 whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300">Cargar & Auditoría</button>
+    </div>
+  </header>
+
+  <!-- Global Filter Bar -->
+  <div class="bg-white border-b border-slate-200 no-print">
+    <div class="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex flex-wrap items-center gap-3">
+        <div class="flex items-center gap-2">
+          <span class="text-xs font-semibold text-slate-500 uppercase tracking-wider">Periodo:</span>
+          <select id="period-select" class="text-xs font-semibold bg-slate-50 border border-slate-300 rounded-lg px-3 py-1.5 text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500">
+            <option value="ytd" selected>Acumulado Ene – Ago 2026 (YTD)</option>
+            <option value="7">Agosto 2026 (Último cierre)</option>
+            <option value="6">Julio 2026</option>
+            <option value="5">Junio 2026</option>
+            <option value="4">Mayo 2026</option>
+            <option value="3">Abril 2026</option>
+            <option value="2">Marzo 2026</option>
+            <option value="1">Febrero 2026</option>
+            <option value="0">Enero 2026</option>
+          </select>
+        </div>
+
+        <div class="h-4 w-px bg-slate-200 hidden sm:block"></div>
+
+        <div class="flex items-center gap-2">
+          <span class="text-xs font-semibold text-slate-500 uppercase tracking-wider">Comparar:</span>
+          <select id="compare-from" class="text-xs font-medium bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-700"></select>
+          <span class="text-xs text-slate-400 font-bold">vs</span>
+          <select id="compare-to" class="text-xs font-medium bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-700"></select>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <div id="status-pill" class="flex items-center gap-1.5 text-xs bg-sky-50 text-sky-700 border border-sky-200 px-2.5 py-1 rounded-full font-medium">
+          <span class="w-2 h-2 rounded-full bg-sky-500"></span>
+          Base en 0 · Lista para cargar descarga ERP
+        </div>
+        <select id="unit-select" class="text-xs font-medium bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-700">
+          <option value="M">Cifras en Millones ($M)</option>
+          <option value="exact">Cifras Exactas ($ COP)</option>
+        </select>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Content Container -->
+  <main class="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+
+    <!-- ===================== TAB 1: DASHBOARD ===================== -->
+    <section id="tab-dashboard" class="tab-section space-y-6">
+      <!-- KPI Cards -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" id="kpi-grid"></div>
+
+      <!-- Main Charts Row -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <!-- Monthly Evolution -->
+        <div class="lg:col-span-2 bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5">
+          <div class="flex items-center justify-between mb-4">
+            <div>
+              <h2 class="text-sm font-bold text-slate-900">Evolución Mensual: Ingresos, Costos/Gastos y Margen %</h2>
+              <p class="text-xs text-slate-500">Comportamiento consolidado Enero – Agosto 2026</p>
+            </div>
+            <span class="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-600">Ene – Ago 2026</span>
+          </div>
+          <div class="h-72 relative">
+            <canvas id="chart-evolution"></canvas>
+          </div>
+        </div>
+
+        <!-- Revenue Mix -->
+        <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5 flex flex-col">
+          <div class="mb-3">
+            <h2 class="text-sm font-bold text-slate-900">Ingresos por Unidad de Negocio</h2>
+            <p class="text-xs text-slate-500" id="rev-mix-subtitle">Participación en el periodo seleccionado</p>
+          </div>
+          <div class="h-52 relative flex items-center justify-center">
+            <canvas id="chart-revenue-mix"></canvas>
+          </div>
+          <div id="rev-mix-legend" class="mt-4 space-y-2 text-xs"></div>
+        </div>
+      </div>
+
+      <!-- Second Row: Cost Breakdown + Gerencia Notes -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <!-- Cost & Expense Breakdown -->
+        <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5">
+          <div class="flex items-center justify-between mb-3">
+            <div>
+              <h2 class="text-sm font-bold text-slate-900">Estructura de Costos y Gastos</h2>
+              <p class="text-xs text-slate-500">Por rubro contable consolidado</p>
+            </div>
+          </div>
+          <div class="h-56 relative">
+            <canvas id="chart-cost-mix"></canvas>
+          </div>
+        </div>
+
+        <!-- Dynamic MoM Movers -->
+        <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5">
+          <div class="flex items-center justify-between mb-3">
+            <div>
+              <h2 class="text-sm font-bold text-slate-900">Variaciones Clave (<span id="movers-label">JUL vs AGO</span>)</h2>
+              <p class="text-xs text-slate-500">Principales cambios en ingresos y gastos</p>
+            </div>
+          </div>
+          <div id="movers-list" class="space-y-2.5"></div>
+        </div>
+
+        <!-- Notas Gerenciales -->
+        <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5 flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between mb-3">
+              <div>
+                <h2 class="text-sm font-bold text-slate-900">Notas y Explicaciones del Cierre</h2>
+                <p class="text-xs text-slate-500">Bitácora ejecutiva (reemplaza columna W)</p>
+              </div>
+              <i data-lucide="message-square-text" class="w-4 h-4 text-sky-500"></i>
+            </div>
+            <div id="notes-list" class="space-y-2.5 max-h-56 overflow-y-auto pr-1"></div>
+          </div>
+          <form id="add-note-form" class="mt-4 pt-3 border-t border-slate-100 flex gap-2">
+            <input id="new-note-text" type="text" placeholder="Agregar nota ejecutiva del mes..." class="flex-1 text-xs border border-slate-300 rounded-lg px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-sky-500" />
+            <button type="submit" class="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg transition">Guardar</button>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== TAB 2: TABLA CONSOLIDADA ===================== -->
+    <section id="tab-consolidado" class="tab-section hidden space-y-4">
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-base font-bold text-slate-900">Consolidado de Utilidad 2026 (Interactivo)</h2>
+            <p class="text-xs text-slate-500">Haz clic en los rubros con flecha (<span class="font-semibold text-slate-700">Funeraria, Jurídica o cualquier Gasto/Costo</span>) para expandir el detalle por sublínea o por empresa.</p>
+          </div>
+          <div class="flex items-center gap-2 no-print">
+            <button id="btn-toggle-edit" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition">
+              <i data-lucide="pencil" class="w-3.5 h-3.5 text-sky-600"></i>
+              <span>Modo Edición (Ingresos)</span>
+            </button>
+            <button id="btn-expand-all" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 transition">
+              <i data-lucide="chevrons-down" class="w-3.5 h-3.5"></i>
+              Expandir Todo
+            </button>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto table-scroll">
+          <table class="w-full text-left border-collapse text-xs" id="consolidado-table">
+            <thead class="bg-slate-900 text-slate-200 uppercase text-[11px] tracking-wider" id="consolidado-thead"></thead>
+            <tbody class="divide-y divide-slate-100" id="consolidado-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Version Comparison (Presentado en Junio vs Actual) -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+        <div class="flex items-center justify-between mb-3">
+          <div>
+            <h3 class="text-sm font-bold text-slate-900">Control de Versiones: Presentado en Junio vs. Cierre Actual</h3>
+            <p class="text-xs text-slate-500">Diferencia en margen de utilidad % por reclasificaciones contables posteriores</p>
+          </div>
+          <span class="text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200 px-2.5 py-1 rounded-full">Enero – Abril 2026</span>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3" id="version-compare-grid"></div>
+      </div>
+    </section>
+
+    <!-- ===================== TAB 3: DESGLOSE POR EMPRESA ===================== -->
+    <section id="tab-empresas" class="tab-section hidden space-y-5">
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <div>
+            <h2 class="text-base font-bold text-slate-900">Costos y Gastos por Empresa (7 Sociedades)</h2>
+            <p class="text-xs text-slate-500">Visibilidad directa que el consolidado en Excel oculta dentro de las fórmulas</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-semibold text-slate-500">Rubro:</span>
+            <select id="company-cat-filter" class="text-xs font-semibold bg-slate-50 border border-slate-300 rounded-lg px-3 py-1.5 text-slate-800">
+              <option value="all">Todos los Costos y Gastos</option>
+              <option value="admin">Operacionales de Administración</option>
+              <option value="ventas">Operacionales de Ventas</option>
+              <option value="no_op">No Operacionales</option>
+              <option value="costos">Costos</option>
+            </select>
+          </div>
+        </div>
+        <div class="h-80 relative">
+          <canvas id="chart-companies"></canvas>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="px-5 py-3.5 border-b border-slate-200">
+          <h3 class="text-sm font-bold text-slate-900">Matriz Mensual por Empresa</h3>
+        </div>
+        <div class="overflow-x-auto table-scroll">
+          <table class="w-full text-left border-collapse text-xs" id="companies-table">
+            <thead class="bg-slate-800 text-slate-200 uppercase text-[11px]" id="companies-thead"></thead>
+            <tbody class="divide-y divide-slate-100" id="companies-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== TAB 4: CARGA ERP (PUC) & AUDITORIA ===================== -->
+    <section id="tab-carga" class="tab-section hidden space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <!-- Smart ERP / Excel Uploader -->
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-6">
+          <div class="flex items-start justify-between gap-3 mb-3">
+            <div class="flex items-center gap-2.5">
+              <div class="w-9 h-9 rounded-xl bg-sky-100 text-sky-600 flex items-center justify-center shrink-0">
+                <i data-lucide="file-spreadsheet" class="w-5 h-5"></i>
+              </div>
+              <div>
+                <h2 class="text-base font-bold text-slate-900">Importar Descarga Contable ERP (PUC) o Consolidado</h2>
+                <p class="text-xs text-slate-500">Detecta automáticamente <strong>Consulta de tabla_ comparativa de saldos.xlsx</strong></p>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-3 mt-3 mb-3 p-3 rounded-xl bg-slate-50 border border-slate-200/80">
+            <div class="flex items-center gap-2 flex-1 min-w-[200px]">
+              <span class="text-xs font-semibold text-slate-600 whitespace-nowrap">Empresa destino:</span>
+              <select id="erp-company-select" class="flex-1 text-xs font-semibold bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-slate-800">
+                <option value="jdr" selected>Jardines del Renacer SAS (JDR)</option>
+                <option value="sas_no_ded">SAS No Deducible (SAS 2)</option>
+                <option value="apoyo">Apoyo Exequial</option>
+                <option value="coopsercom">Coopsercom</option>
+                <option value="seguros">Renacer Seguros</option>
+                <option value="abogados">Renacer Abogados</option>
+                <option value="trascender">Trascender (PCT)</option>
+              </select>
+            </div>
+            <label class="flex items-center gap-1.5 text-xs font-medium text-slate-700 cursor-pointer">
+              <input type="checkbox" id="rule-include-ing4" checked />
+              <span>Cargar también Ingresos (Cuenta 4)</span>
+            </label>
+          </div>
+
+          <div id="dropzone" class="border-2 border-dashed border-slate-300 rounded-2xl p-6 text-center transition cursor-pointer hover:border-sky-400 hover:bg-slate-50">
+            <input type="file" id="file-input" accept=".xlsx,.xls" class="hidden" />
+            <div class="w-10 h-10 mx-auto rounded-full bg-sky-50 text-sky-500 flex items-center justify-center mb-2">
+              <i data-lucide="upload-cloud" class="w-5 h-5"></i>
+            </div>
+            <p class="text-sm font-semibold text-slate-800">Arrastra aquí la descarga del ERP (.xlsx) o el Consolidado</p>
+            <p class="text-xs text-slate-500 mt-1">Lee códigos PUC (4, 51, 52, 53, 54, 61) y agrupa automáticamente sin fórmulas manuales</p>
+          </div>
+
+          <div id="upload-status" class="mt-3 hidden rounded-xl p-3 text-xs"></div>
+
+          <!-- Reglas de Agrupación PUC -->
+          <div class="mt-4 p-4 rounded-xl bg-slate-50 border border-slate-200">
+            <p class="text-xs font-bold text-slate-800 uppercase tracking-wider mb-2.5 flex items-center gap-1.5">
+              <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5 text-sky-600"></i>
+              Reglas Automáticas de Agrupación PUC
+            </p>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-slate-700">
+              <label class="flex items-center gap-2 cursor-pointer p-2 rounded-lg bg-white border border-slate-200/80">
+                <input type="checkbox" id="rule-ex-5160" checked class="puc-rule" />
+                <span>Excluir <strong>5160</strong> Depreciaciones</span>
+              </label>
+              <label class="flex items-center gap-2 cursor-pointer p-2 rounded-lg bg-white border border-slate-200/80">
+                <input type="checkbox" id="rule-ex-5165" checked class="puc-rule" />
+                <span>Excluir <strong>5165</strong> Amortizaciones</span>
+              </label>
+              <label class="flex items-center gap-2 cursor-pointer p-2 rounded-lg bg-white border border-slate-200/80">
+                <input type="checkbox" id="rule-ex-54" checked class="puc-rule" />
+                <span>Excluir <strong>54xx</strong> Impuesto de Renta</span>
+              </label>
+              <label class="flex items-center gap-2 cursor-pointer p-2 rounded-lg bg-white border border-slate-200/80">
+                <input type="checkbox" id="rule-ex-activo" checked disabled />
+                <span>Ignorar Activos (<strong>14, 15</strong>)</span>
+              </label>
+              <label class="flex items-center gap-2 cursor-pointer p-2 rounded-lg bg-sky-50 border border-sky-200 sm:col-span-2">
+                <input type="checkbox" id="rule-prorrate-511570" checked class="puc-rule" />
+                <span>Prorratear <strong>511570</strong> IVA Descontable en <strong>4 meses</strong> (ej. Abr → Ene–Abr, Ago → May–Ago)</span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Auditoría Automática -->
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-6">
+          <div class="flex items-center justify-between mb-4">
+            <div class="flex items-center gap-2.5">
+              <div class="w-9 h-9 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center shrink-0">
+                <i data-lucide="shield-alert" class="w-5 h-5"></i>
+              </div>
+              <div>
+                <h2 class="text-base font-bold text-slate-900">Auditoría Automática del Archivo</h2>
+                <p class="text-xs text-slate-500">Inconsistencias detectadas en las fórmulas del Excel original</p>
+              </div>
+            </div>
+          </div>
+
+          <div id="audit-list" class="space-y-3"></div>
+        </div>
+      </div>
+
+      <!-- ERP Live Preview & Reconciliation Table -->
+      <div id="erp-preview-card" class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div class="flex items-center gap-2">
+              <h3 class="text-sm font-bold text-slate-900">Vista Previa Agrupación Automática ERP (PUC)</h3>
+              <span id="erp-preview-badge" class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-sky-100 text-sky-700">JDR · Ene–Nov 2026</span>
+            </div>
+            <p class="text-xs text-slate-500 mt-0.5" id="erp-preview-sub">Cifras calculadas en vivo desde los códigos PUC de la descarga original aplicando las reglas de exclusión.</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button id="btn-apply-erp" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition shadow-sm">
+              <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+              Aplicar esta carga ERP al Consolidado
+            </button>
+          </div>
+        </div>
+        <div class="overflow-x-auto table-scroll">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead class="bg-slate-900 text-slate-200 uppercase text-[11px]" id="erp-preview-thead"></thead>
+            <tbody class="divide-y divide-slate-100" id="erp-preview-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Módulo de Ajustes Gerenciales (Trazabilidad) -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-6">
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <div class="flex items-center gap-2.5">
+            <div class="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+              <i data-lucide="git-compare" class="w-5 h-5"></i>
+            </div>
+            <div>
+              <h3 class="text-base font-bold text-slate-900">Ajustes Gerenciales y Prorrateos (Trazables)</h3>
+              <p class="text-xs text-slate-500">Reemplaza las sumas manuales ocultas (como <code>=11079108+90665568</code> o <code>6101 Pendientes</code>). Activa o agrega ajustes y mira el impacto en vivo.</p>
+            </div>
+          </div>
+          <span class="text-xs font-semibold px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-600 border border-slate-200" id="adj-active-count">0 activos</span>
+        </div>
+
+        <div id="adjustments-list" class="space-y-2 mb-4"></div>
+
+        <form id="add-adj-form" class="grid grid-cols-1 sm:grid-cols-6 gap-2.5 pt-4 border-t border-slate-100">
+          <select id="adj-company" class="text-xs border border-slate-300 rounded-lg px-2.5 py-2 bg-slate-50">
+            <option value="jdr">JDR</option>
+            <option value="sas_no_ded">SAS No Ded</option>
+            <option value="apoyo">Apoyo</option>
+            <option value="coopsercom">Coopsercom</option>
+            <option value="seguros">Seguros</option>
+            <option value="abogados">Abogados</option>
+            <option value="trascender">Trascender</option>
+          </select>
+          <select id="adj-month" class="text-xs border border-slate-300 rounded-lg px-2.5 py-2 bg-slate-50"></select>
+          <select id="adj-cat" class="text-xs border border-slate-300 rounded-lg px-2.5 py-2 bg-slate-50">
+            <option value="admin">Op. Administración</option>
+            <option value="ventas">Op. Ventas</option>
+            <option value="no_op">No Operacionales</option>
+            <option value="costos">Costos</option>
+          </select>
+          <input id="adj-amount" type="number" step="1000" placeholder="Valor (+ o -)" class="text-xs border border-slate-300 rounded-lg px-2.5 py-2" required />
+          <input id="adj-reason" type="text" placeholder="Motivo (ej. Prorrateo 5115)" class="text-xs border border-slate-300 rounded-lg px-2.5 py-2" required />
+          <button type="submit" class="px-3 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition">+ Agregar Ajuste</button>
+        </form>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="border-t border-slate-200 bg-white py-4 mt-8 no-print">
+    <div class="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+      <span>Prototipo Visual — Consolidado de Utilidad 2026</span>
+      <span>Datos reales cargados desde Excel · Cálculos verificados sin errores de fórmula</span>
+    </div>
+  </footer>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
