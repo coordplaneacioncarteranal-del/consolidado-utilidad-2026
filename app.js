@@ -29,10 +29,11 @@
     if (pwd) pwd.focus();
   }
 
-  // Persistence keys (LocalStorage + Google Sheets Apps Script)
+  // Persistence keys (LocalStorage + Default Google Sheets Apps Script)
   const LS_STATE_KEY = 'consolidado_utilidad_2026_state_v1';
   const LS_GSHEETS_URL = 'consolidado_utilidad_2026_gsheets_url';
   const LS_GSHEETS_PIN = 'consolidado_utilidad_2026_gsheets_pin';
+  const DEFAULT_GSHEETS_URL = 'https://script.google.com/macros/s/AKfycbw5hKwOlrLKxcdbyX1deOrno9o7QuasEtKD0yemskzlsgoTHIsKfvsPOTZ6zjggpMaM/exec';
 
   function normalizeAppsScriptUrl(url) {
     if (!url) return '';
@@ -42,7 +43,7 @@
     return u;
   }
 
-  let gsheetsUrl = normalizeAppsScriptUrl(localStorage.getItem(LS_GSHEETS_URL) || '');
+  let gsheetsUrl = normalizeAppsScriptUrl(localStorage.getItem(LS_GSHEETS_URL) || DEFAULT_GSHEETS_URL);
   let gsheetsPin = localStorage.getItem(LS_GSHEETS_PIN) || '';
 
   // Allow sharing a pre-connected link via ?api=https://script.google.com/.../exec
@@ -92,6 +93,28 @@
     }
   }
 
+  // Ensure manual Ene-Ago 2026 ingresos (Imagen 1) are populated if currently empty
+  function ensureManualIngresosSeeded() {
+    const cartera = state.ingresos.find(i => i.id === 'cartera');
+    const hasManual = cartera && cartera.values && cartera.values.some(v => v > 0);
+    if (!hasManual) {
+      ['cartera', 'funeraria', 'juridica', 'seguros', 'trascender'].forEach(id => {
+        const idx = state.ingresos.findIndex(i => i.id === id);
+        const seed = window.INITIAL_DATA.ingresos.find(i => i.id === id);
+        if (idx !== -1 && seed) {
+          state.ingresos[idx] = JSON.parse(JSON.stringify(seed));
+        }
+      });
+      // Clear ing_erp so Cuenta 4 doesn't double-count with Cartera/Funeraria/Juridica
+      const erpIdx = state.ingresos.findIndex(i => i.id === 'ing_erp');
+      if (erpIdx !== -1 && state.ingresos[erpIdx].children) {
+        state.ingresos[erpIdx].children.forEach(ch => { ch.values = new Array(12).fill(0); });
+      }
+      return true;
+    }
+    return false;
+  }
+
   // Restore saved state from localStorage immediately on boot
   (function restoreLocalState() {
     try {
@@ -102,6 +125,7 @@
       if (saved && Array.isArray(saved.adjustments)) adjustments = saved.adjustments;
       if (saved && saved.pucRules) pucRules = { ...pucRules, ...saved.pucRules };
       ensurePerCompanyErpIngresos();
+      ensureManualIngresosSeeded();
     } catch (e) {
       console.warn('No se pudo restaurar localStorage:', e);
     }
@@ -223,7 +247,8 @@
       if (Array.isArray(json.payload.adjustments)) adjustments = json.payload.adjustments;
       if (json.payload.pucRules) pucRules = { ...pucRules, ...json.payload.pucRules };
       ensurePerCompanyErpIngresos();
-      persistState(false);
+      const seeded = ensureManualIngresosSeeded();
+      persistState(seeded);
       document.getElementById('source-file-label').textContent = `Fuente: ${state.sourceFile}`;
       document.getElementById('status-pill').innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500"></span> Sincronizado con Google Sheets`;
       populateCompareSelects();
@@ -758,6 +783,7 @@
 
     state.ingresos.forEach((item, idx) => {
       const vals = getIngresoValues(item);
+      if (item.id === 'ing_erp' && vals.every(v => v === 0)) return;
       if (item.type === 'group') {
         const isExp = expandedGroups.has(item.id);
         html += `
@@ -1420,6 +1446,7 @@
     const topIngRows = [];
 
     state.ingresos.forEach(item => {
+      if (item.id === 'ing_erp' && getIngresoValues(item).every(v => v === 0)) return;
       if (item.type === 'group') {
         // Reserve group header row and fill with SUM of children
         const groupRowNum = addDataRow(item.name, new Array(12).fill(0), { bold: true, bgColor: 'FFF8FAFC', indent: 1 });
