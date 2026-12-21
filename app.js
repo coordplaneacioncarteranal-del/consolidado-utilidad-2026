@@ -893,36 +893,6 @@
         });
       });
     }
-
-    // Version comparison (Presentado en Junio)
-    const vGrid = document.getElementById('version-compare-grid');
-    const hasSnapshot = state.presentadoJunio && state.presentadoJunio.some(v => v !== null);
-    if (!hasSnapshot) {
-      vGrid.innerHTML = `<div class="sm:col-span-4 text-xs text-slate-400 py-2">Sin versión histórica cargada (base limpia en 0).</div>`;
-    } else {
-      vGrid.innerHTML = [0, 1, 2, 3].map(m => {
-        const pres = state.presentadoJunio[m];
-        const curr = marginArr[m];
-        const diff = (curr - pres) * 100;
-        return `
-          <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
-            <p class="text-xs font-bold text-slate-700">${state.months[m]}</p>
-            <div class="mt-2 flex items-baseline justify-between text-xs tabular-nums">
-              <span class="text-slate-500">Presentado Jun:</span>
-              <span class="font-semibold text-slate-700">${fmtPct(pres)}</span>
-            </div>
-            <div class="mt-1 flex items-baseline justify-between text-xs tabular-nums">
-              <span class="text-slate-500">Cierre Actual:</span>
-              <span class="font-bold text-slate-900">${fmtPct(curr)}</span>
-            </div>
-            <div class="mt-2 pt-2 border-t border-slate-200 flex items-center justify-between text-xs tabular-nums">
-              <span class="text-slate-400">Variación:</span>
-              <span class="font-bold ${diff >= 0 ? 'text-emerald-600' : 'text-rose-600'}">${diff >= 0 ? '+' : ''}${diff.toFixed(2)} pp</span>
-            </div>
-          </div>
-        `;
-      }).join('');
-    }
   }
 
   // --- Render Companies Tab ---
